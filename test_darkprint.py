@@ -1,5 +1,10 @@
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
+import cv2
 import numpy as np
 
 from darkprint import is_dark_mode
@@ -18,3 +23,30 @@ class DarkModeTests(unittest.TestCase):
         lightness = np.full((10, 10), 90, dtype=np.float32)
         lightness[1:-1, 1:-1] = 10
         self.assertFalse(is_dark_mode(lightness))
+
+
+class CommandLineTests(unittest.TestCase):
+    def test_prints_dark_input_and_skips_light_input(self):
+        script = Path(__file__).resolve().with_name("darkprint.py")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dark = np.full((32, 32, 3), 20, dtype=np.uint8)
+            dark[12:20, 12:20] = 240
+            light = 255 - dark
+            self.assertTrue(cv2.imwrite(str(root / "dark.png"), dark))
+            self.assertTrue(cv2.imwrite(str(root / "light.png"), light))
+
+            result = subprocess.run(
+                [sys.executable, "-X", "utf8", script, "dark.png", "light.png", "-o", "prints"],
+                cwd=root, capture_output=True, encoding="utf-8",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = root / "prints" / "dark_print.png"
+            self.assertEqual(list(output.parent.iterdir()), [output])
+            printed = cv2.imread(str(output))
+            self.assertIsNotNone(printed)
+            self.assertEqual(printed.shape, dark.shape)
+            self.assertTrue(np.all(printed[0, 0] >= 250))
+            self.assertTrue(np.all(printed[16, 16] <= 10))
+            for name, original in [("dark.png", dark), ("light.png", light)]:
+                np.testing.assert_array_equal(cv2.imread(str(root / name)), original)
