@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -69,3 +70,53 @@ class CommandLineTests(unittest.TestCase):
             self.assertNotIn("first_print.png", result.stdout)
             self.assertTrue((root / "first_print.png").is_dir())
             self.assertTrue((root / "next_print.png").is_file())
+
+    def test_output_name_collision_preserves_both_inputs(self):
+        script = Path(__file__).resolve().with_name("darkprint.py")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inputs = [root / "a.png", root / "a_print.png"]
+            for index, path in enumerate(inputs):
+                image = np.zeros((32, 32, 3), dtype=np.uint8)
+                image[index * 8:index * 8 + 4, :4] = 255
+                self.assertTrue(cv2.imwrite(str(path), image))
+            originals = [path.read_bytes() for path in inputs]
+
+            result = subprocess.run(
+                [sys.executable, "-X", "utf8", script, *inputs], cwd=root, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual([path.read_bytes() for path in inputs], originals)
+            for path, y in [("a_print_2.png", 0), ("a_print_print.png", 8)]:
+                printed = cv2.imread(str(root / path))
+                self.assertIsNotNone(printed)
+                self.assertTrue(np.all(printed[y, 0] <= 10))
+                self.assertTrue(np.all(printed[31, 31] >= 250))
+
+    def test_output_links_to_input_are_preserved(self):
+        script = Path(__file__).resolve().with_name("darkprint.py")
+        for link in (os.link, os.symlink):
+            with self.subTest(link=link.__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / "dark.png"
+                image = np.zeros((32, 32, 3), dtype=np.uint8)
+                self.assertTrue(cv2.imwrite(str(source), image))
+                original = source.read_bytes()
+                output_dir = root / "prints"
+                output_dir.mkdir()
+                alias = output_dir / "dark_print.png"
+                try:
+                    link(source, alias)
+                except (OSError, NotImplementedError) as exc:
+                    self.skipTest(f"リンクを作成できません: {exc}")
+
+                result = subprocess.run(
+                    [sys.executable, "-X", "utf8", script, source, "-o", output_dir],
+                    cwd=root, capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(alias.samefile(source))
+                self.assertEqual(source.read_bytes(), original)
+                printed = cv2.imread(str(output_dir / "dark_print_2.png"))
+                self.assertIsNotNone(printed)
+                self.assertTrue(np.all(printed >= 250))

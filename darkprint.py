@@ -159,7 +159,9 @@ def main() -> None:
     args = ap.parse_args()
 
     opt = Options(protect_photos=not args.no_protect, grayscale=args.gray, force=args.force)
-    used: dict[Path, set[str]] = {}       # 出力先ごとに今回書いたファイル名
+    used: dict[Path, set[str]] = {}       # 出力先ごとの入力名と使用済みの出力名
+    for src in args.inputs:
+        used.setdefault(src.parent.resolve(), set()).add(src.name)
     failed = False
     for src in args.inputs:
         bgr = cv2.imread(str(src)) if src.is_file() else None
@@ -175,7 +177,11 @@ def main() -> None:
         dst = outdir
         try:
             outdir.mkdir(parents=True, exist_ok=True)
-            dst = outdir / output_name(src.stem, used.setdefault(outdir.resolve(), set()))
+            names = used.setdefault(outdir.resolve(), set())
+            dst = outdir / output_name(src.stem, names)
+            # 別名のリンクが入力画像を指す場合も原本を保護する。
+            while dst.is_file() and any(src_path.is_file() and dst.samefile(src_path) for src_path in args.inputs):
+                dst = outdir / output_name(src.stem, names)
             if not cv2.imwrite(str(dst), res.image):
                 raise OSError("画像を書き込めませんでした")
         except (OSError, cv2.error) as exc:
