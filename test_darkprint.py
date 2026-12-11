@@ -50,3 +50,22 @@ class CommandLineTests(unittest.TestCase):
             self.assertTrue(np.all(printed[16, 16] <= 10))
             for name, original in [("dark.png", dark), ("light.png", light)]:
                 np.testing.assert_array_equal(cv2.imread(str(root / name)), original)
+
+    def test_save_failure_reports_error_and_processes_next_image(self):
+        script = Path(__file__).resolve().with_name("darkprint.py")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dark = np.zeros((32, 32, 3), dtype=np.uint8)
+            for name in ("first.png", "next.png"):
+                self.assertTrue(cv2.imwrite(str(root / name), dark))
+            (root / "first_print.png").mkdir()
+
+            result = subprocess.run(
+                [sys.executable, "-X", "utf8", script, "first.png", "next.png"],
+                cwd=root, capture_output=True, encoding="utf-8",
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("保存できません: first.png -> first_print.png", result.stderr)
+            self.assertNotIn("first_print.png", result.stdout)
+            self.assertTrue((root / "first_print.png").is_dir())
+            self.assertTrue((root / "next_print.png").is_file())

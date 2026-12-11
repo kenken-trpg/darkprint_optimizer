@@ -172,9 +172,16 @@ def main() -> None:
             print(f"スキップ（ライトモード）: {src}")
             continue
         outdir = args.outdir or src.parent
-        outdir.mkdir(parents=True, exist_ok=True)
-        dst = outdir / output_name(src.stem, used.setdefault(outdir.resolve(), set()))
-        cv2.imwrite(str(dst), res.image)
+        dst = outdir
+        try:
+            outdir.mkdir(parents=True, exist_ok=True)
+            dst = outdir / output_name(src.stem, used.setdefault(outdir.resolve(), set()))
+            if not cv2.imwrite(str(dst), res.image):
+                raise OSError("画像を書き込めませんでした")
+        except (OSError, cv2.error) as exc:
+            print(f"保存できません: {src} -> {dst} ({exc})", file=sys.stderr)
+            failed = True
+            continue
         print(f"{src} -> {dst}  インク {ink_coverage(bgr):.1f}% -> {ink_coverage(res.image):.1f}%"
               f"  画像保護 {res.photo_mask.mean() * 100:.1f}%")
     if failed:
